@@ -79,11 +79,11 @@ fn main() {
                 Key::Key7 | Key::NumPad7 => expression.push('7'),
                 Key::Key8 | Key::NumPad8 => expression.push('8'),
                 Key::Key9 | Key::NumPad9 => expression.push('9'),
-                Key::Period | Key::Decimal => expression.push('.'),
-                Key::Add => expression.push('+'),
-                Key::Subtract => expression.push('-'),
-                Key::Multiply => expression.push('*'),
-                Key::Divide => expression.push('/'),
+                Key::Period | Key::NumPadDot => expression.push('.'),
+                Key::NumPadPlus => expression.push('+'),
+                Key::NumPadMinus => expression.push('-'),
+                Key::NumPadAsterisk => expression.push('*'),
+                Key::NumPadSlash => expression.push('/'),
                 Key::Enter => {
                     let normalized = expression.replace('×', "*").replace('÷', "/").replace('−', "-");
                     result = calculate(&normalized);
