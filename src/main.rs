@@ -1,43 +1,138 @@
 use font8x8::{UnicodeFonts, BASIC_FONTS};
-use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
+use std::error::Error;
+use std::time::Duration;
+use x11rb::connection::{Connection, RequestConnection};
+use x11rb::protocol::xproto::*;
+use x11rb::protocol::Event;
+use x11rb::wrapper::ConnectionExt as WrapperConnectionExt;
 
 const W: usize = 420;
 const H: usize = 560;
 const BG: u32 = 0x111827;
-const PANEL: u32 = 0x1F2937;
+const PANEL: u32 = 0x1f2937;
 const BUTTON: u32 = 0x374151;
-const ACCENT: u32 = 0x2563EB;
-const TEXT: u32 = 0xF9FAFB;
-const MUTED: u32 = 0x9CA3AF;
+const ACCENT: u32 = 0x2563eb;
+const TEXT: u32 = 0xf9fafb;
+const MUTED: u32 = 0x9ca3af;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode { Standard, Scientific, Programmer }
 
-fn rect(buf: &mut [u32], x: usize, y: usize, w: usize, h: usize, color: u32) {
-    for yy in y..(y + h).min(H) {
-        for xx in x..(x + w).min(W) { buf[yy * W + xx] = color; }
+struct Fb { pixels: Vec<u32> }
+
+impl Fb {
+    fn new() -> Self { Self { pixels: vec![BG; W * H] } }
+    fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, color: u32) {
+        for yy in y..(y + h).min(H) {
+            let start = yy * W + x.min(W);
+            let end = yy * W + (x + w).min(W);
+            if start < end { self.pixels[start..end].fill(color); }
+        }
     }
-}
-fn text(buf: &mut [u32], x: usize, y: usize, value: &str, color: u32, scale: usize) {
-    let mut ox = x;
-    for ch in value.chars() {
-        if let Some(glyph) = BASIC_FONTS.get(ch) {
-            for (gy, row) in glyph.iter().enumerate() {
-                for gx in 0..8 {
-                    if row & (1 << gx) != 0 {
-                        rect(buf, ox + gx * scale, y + gy * scale, scale, scale, color);
+    fn text(&mut self, x: usize, y: usize, value: &str, color: u32, scale: usize) {
+        let mut ox = x;
+        for ch in value.chars() {
+            if let Some(glyph) = BASIC_FONTS.get(ch) {
+                for (gy, row) in glyph.iter().enumerate() {
+                    for gx in 0..8 {
+                        if row & (1 << gx) != 0 {
+                            self.rect(ox + gx * scale, y + gy * scale, scale, scale, color);
+                        }
                     }
                 }
             }
+            ox += 8 * scale;
         }
-        ox += 8 * scale;
+    }
+    fn button(&mut self, x: usize, y: usize, w: usize, h: usize, label: &str, color: u32) {
+        self.rect(x, y, w, h, color);
+        let tw = label.chars().count() * 8;
+        self.text(x + w.saturating_sub(tw) / 2, y + h / 2 - 4, label, TEXT, 1);
     }
 }
-fn button(buf: &mut [u32], x: usize, y: usize, w: usize, h: usize, label: &str, color: u32) {
-    rect(buf, x, y, w, h, color);
-    let tw = label.chars().count() * 8;
-    text(buf, x + w.saturating_sub(tw) / 2, y + h / 2 - 4, label, TEXT, 1);
+
+#[derive(Clone, Copy)]
+struct Out {
+    depth: u8, bpp: u8, pad: u8,
+    rmask: u32, gmask: u32, bmask: u32,
+    msb_first: bool,
 }
+
+impl Out {
+    fn detect(conn: &impl Connection, screen_num: usize) -> Result<Self, Box<dyn Error>> {
+        let setup = conn.setup();
+        let screen = setup.roots.get(screen_num).ok_or("X11 screen not found")?;
+        let depth = screen.root_depth;
+        let format = setup.pixmap_formats.iter().find(|f| f.depth == depth)
+            .ok_or("X11 pixmap format for root depth not found")?;
+        let visual = screen.allowed_depths.iter().flat_map(|d| d.visuals.iter())
+            .find(|v| v.visual_id == screen.root_visual).ok_or("X11 root visual not found")?;
+        if !matches!(format.bits_per_pixel, 16 | 24 | 32) {
+            return Err(format!("Unsupported X11 pixel format: {} bpp", format.bits_per_pixel).into());
+        }
+        Ok(Self {
+            depth, bpp: format.bits_per_pixel, pad: format.scanline_pad,
+            rmask: visual.red_mask, gmask: visual.green_mask, bmask: visual.blue_mask,
+            msb_first: setup.image_byte_order == ImageOrder::MSB_FIRST,
+        })
+    }
+    fn pack(channel: u32, mask: u32) -> u32 {
+        if mask == 0 { return 0; }
+        let shift = mask.trailing_zeros();
+        let bits = (mask >> shift).count_ones();
+        let max = (1u32 << bits) - 1;
+        (((channel * max + 127) / 255) << shift) & mask
+    }
+    fn row_bytes(&self, width: usize) -> usize {
+        let bits = width * self.bpp as usize;
+        let pad = (self.pad as usize).max(8);
+        (bits + pad - 1) / pad * (pad / 8)
+    }
+    fn convert_row(&self, src: &[u32], out: &mut Vec<u8>) {
+        let start = out.len();
+        for &p in src {
+            let v = Self::pack((p >> 16) & 255, self.rmask)
+                | Self::pack((p >> 8) & 255, self.gmask)
+                | Self::pack(p & 255, self.bmask);
+            match self.bpp {
+                32 => out.extend_from_slice(if self.msb_first { &v.to_be_bytes() } else { &v.to_le_bytes() }),
+                24 => {
+                    let b = if self.msb_first { v.to_be_bytes() } else { v.to_le_bytes() };
+                    if self.msb_first { out.extend_from_slice(&b[1..4]); }
+                    else { out.extend_from_slice(&b[..3]); }
+                }
+                16 => {
+                    let h = v as u16;
+                    out.extend_from_slice(if self.msb_first { &h.to_be_bytes() } else { &h.to_le_bytes() });
+                }
+                _ => unreachable!(),
+            }
+        }
+        out.resize(start + self.row_bytes(src.len()), 0);
+    }
+}
+
+fn present<C: Connection>(
+    conn: &C, window: Window, gc: Gcontext, fb: &Fb, out: Out, max_request: usize,
+) -> Result<(), Box<dyn Error>> {
+    let row_bytes = out.row_bytes(W);
+    let rows_per_request = ((max_request.saturating_sub(64)) / row_bytes).clamp(1, H);
+    let mut y = 0usize;
+    let mut data = Vec::with_capacity(rows_per_request * row_bytes);
+    while y < H {
+        let count = rows_per_request.min(H - y);
+        data.clear();
+        for row in y..y + count {
+            out.convert_row(&fb.pixels[row * W..(row + 1) * W], &mut data);
+        }
+        conn.put_image(ImageFormat::Z_PIXMAP, window, gc, W as u16, count as u16,
+            0, y as i16, 0, out.depth, &data)?;
+        y += count;
+    }
+    conn.flush()?;
+    Ok(())
+}
+
 fn calculate(expr: &str) -> String {
     match meval::eval_str(expr) {
         Ok(v) if v.is_finite() => format!("{:.10}", v).trim_end_matches('0').trim_end_matches('.').to_string(),
@@ -45,68 +140,130 @@ fn calculate(expr: &str) -> String {
         Err(_) => "Invalid expression".into(),
     }
 }
-fn main() {
-    let mut window = Window::new("RPI Calculator", W, H, WindowOptions::default())
-        .expect("Unable to open calculator window (X11 display required)");
-    window.limit_update_rate(Some(std::time::Duration::from_micros(16_600)));
-    let mut buffer = vec![BG; W * H];
-    let mut expression = String::new();
-    let mut result = String::from("0");
-    let mut history: Vec<String> = Vec::new();
-    let mut mode = Mode::Standard;
-    let mut mouse_was_down = false;
+
+fn draw(fb: &mut Fb, mode: Mode, expression: &str, result: &str, history: &[String]) {
+    fb.pixels.fill(BG);
+    fb.text(18, 20, "RPI CALCULATOR", TEXT, 2);
+    fb.button(10, 55, 130, 28, "STANDARD", if mode == Mode::Standard { ACCENT } else { BUTTON });
+    fb.button(145, 55, 130, 28, "SCIENTIFIC", if mode == Mode::Scientific { ACCENT } else { BUTTON });
+    fb.button(280, 55, 130, 28, "PROGRAMMER", if mode == Mode::Programmer { ACCENT } else { BUTTON });
+    fb.rect(10, 100, 400, 78, PANEL);
+    fb.text(24, 112, if expression.is_empty() { " " } else { expression }, MUTED, 2);
+    fb.text(24, 146, result, TEXT, 2);
     let standard = [
-        ["AC", "(", ")", "÷"], ["7", "8", "9", "×"],
-        ["4", "5", "6", "−"], ["1", "2", "3", "+"],
-        ["±", "0", ".", "="],
+        ["AC", "(", ")", "÷"], ["7", "8", "9", "×"], ["4", "5", "6", "−"],
+        ["1", "2", "3", "+"], ["±", "0", ".", "="],
     ];
     let scientific = [
-        ["sin", "cos", "tan", "÷"], ["ln", "log", "sqrt", "×"],
-        ["(", ")", "^", "−"], ["7", "8", "9", "+"],
-        ["4", "5", "6", "="],
+        ["sin", "cos", "tan", "÷"], ["ln", "log", "sqrt", "×"], ["(", ")", "^", "−"],
+        ["7", "8", "9", "+"], ["4", "5", "6", "="],
     ];
+    let keys = if mode == Mode::Scientific { &scientific } else { &standard };
+    for row in 0..5 {
+        for col in 0..4 {
+            let label = keys[row][col];
+            let color = if ["=", "+", "−", "×", "÷"].contains(&label) { ACCENT } else { BUTTON };
+            fb.button(col * 100 + 10, row * 60 + 190, 94, 54, label, color);
+        }
+    }
+    fb.text(14, 505, "HISTORY", MUTED, 1);
+    if let Some(item) = history.last() {
+        let short: String = item.chars().take(48).collect();
+        fb.text(14, 522, &short, TEXT, 1);
+    }
+    fb.text(14, 542, "ESC: quit | ENTER: calculate | BACKSPACE: delete", MUTED, 1);
+    if mode == Mode::Programmer {
+        let value = expression.parse::<i64>().unwrap_or(0);
+        fb.text(290, 115, &format!("HEX {:X}", value), MUTED, 1);
+        fb.text(290, 130, &format!("OCT {:o}", value), MUTED, 1);
+        fb.text(290, 145, &format!("BIN {:b}", value), MUTED, 1);
+    }
+}
 
-    while window.is_open() && !window.is_key_down(Key::Escape) {
-        for key in window.get_keys_pressed(KeyRepeat::Yes) {
-            match key {
-                Key::Key0 | Key::NumPad0 => expression.push('0'),
-                Key::Key1 | Key::NumPad1 => expression.push('1'),
-                Key::Key2 | Key::NumPad2 => expression.push('2'),
-                Key::Key3 | Key::NumPad3 => expression.push('3'),
-                Key::Key4 | Key::NumPad4 => expression.push('4'),
-                Key::Key5 | Key::NumPad5 => expression.push('5'),
-                Key::Key6 | Key::NumPad6 => expression.push('6'),
-                Key::Key7 | Key::NumPad7 => expression.push('7'),
-                Key::Key8 | Key::NumPad8 => expression.push('8'),
-                Key::Key9 | Key::NumPad9 => expression.push('9'),
-                Key::Period | Key::NumPadDot => expression.push('.'),
-                Key::NumPadPlus => expression.push('+'),
-                Key::NumPadMinus => expression.push('-'),
-                Key::NumPadAsterisk => expression.push('*'),
-                Key::NumPadSlash => expression.push('/'),
-                Key::Enter => {
+fn append_key(expr: &mut String, key: u32) -> bool {
+    match key {
+        0x30..=0x39 => expr.push(char::from_u32(key).unwrap()),
+        0x2e => expr.push('.'),
+        0x2b => expr.push('+'),
+        0x2d => expr.push('-'),
+        0x2a => expr.push('*'),
+        0x2f => expr.push('/'),
+        0x28 => expr.push('('),
+        0x29 => expr.push(')'),
+        0xff08 => { expr.pop(); }
+        0xff0d => return true,
+        _ => {}
+    }
+    false
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let (conn, screen_num) = x11rb::connect(None)?;
+    let screen = &conn.setup().roots[screen_num];
+    let out = Out::detect(&conn, screen_num)?;
+    let max_request = conn.maximum_request_bytes();
+    let window = conn.generate_id()?;
+    let gc = conn.generate_id()?;
+    conn.create_window(
+        out.depth, window, screen.root, 0, 0, W as u16, H as u16, 0,
+        WindowClass::INPUT_OUTPUT, screen.root_visual,
+        &CreateWindowAux::new().background_pixel(screen.black_pixel)
+            .event_mask(EventMask::EXPOSURE | EventMask::KEY_PRESS | EventMask::BUTTON_PRESS | EventMask::STRUCTURE_NOTIFY),
+    )?;
+    conn.create_gc(gc, window, &CreateGCAux::new())?;
+    conn.change_property8(PropMode::REPLACE, window, AtomEnum::WM_NAME, AtomEnum::STRING, b"RPI Calculator")?;
+    let protocols = conn.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;
+    let delete = conn.intern_atom(false, b"WM_DELETE_WINDOW")?.reply()?.atom;
+    conn.change_property32(PropMode::REPLACE, window, protocols, AtomEnum::ATOM, &[delete])?;
+    conn.map_window(window)?;
+    conn.flush()?;
+
+    let setup = conn.setup();
+    let first = setup.min_keycode;
+    let count = setup.max_keycode - first + 1;
+    let mapping = conn.get_keyboard_mapping(first, count)?.reply()?;
+    let per = mapping.keysyms_per_keycode as usize;
+    let mut fb = Fb::new();
+    let mut expression = String::new();
+    let mut result = "0".to_string();
+    let mut history: Vec<String> = Vec::new();
+    let mut mode = Mode::Standard;
+    let mut running = true;
+
+    while running {
+        let event = conn.wait_for_event()?;
+        match event {
+            Event::ClientMessage(m) if m.data.as_data32()[0] == delete => running = false,
+            Event::DestroyNotify(_) => running = false,
+            Event::KeyPress(k) => {
+                let offset = k.detail.saturating_sub(first) as usize * per;
+                let sym = mapping.keysyms.get(offset).copied().unwrap_or(0);
+                let shifted = (u16::from(k.state) & u16::from(KeyButMask::SHIFT)) != 0;
+                let sym = if shifted && per > 1 { mapping.keysyms.get(offset + 1).copied().unwrap_or(sym) } else { sym };
+                if sym == 0xff1b { running = false; }
+                else if append_key(&mut expression, sym) {
                     let normalized = expression.replace('×', "*").replace('÷', "/").replace('−', "-");
                     result = calculate(&normalized);
                     if !expression.is_empty() { history.push(format!("{} = {}", expression, result)); }
                     expression.clear();
                 }
-                Key::Backspace => { expression.pop(); }
-                _ => {}
             }
-        }
-
-        let mouse_down = window.get_mouse_down(MouseButton::Left);
-        if mouse_down && !mouse_was_down {
-            if let Some((mx, my)) = window.get_mouse_pos(MouseMode::Clamp) {
-                let (mx, my) = (mx as usize, my as usize);
+            Event::ButtonPress(b) => {
+                let (mx, my) = (b.event_x.max(0) as usize, b.event_y.max(0) as usize);
                 if my < 85 {
-                    if mx < 140 { mode = Mode::Standard; }
-                    else if mx < 280 { mode = Mode::Scientific; }
-                    else { mode = Mode::Programmer; }
-                } else if (190..490).contains(&my) {
+                    mode = if mx < 140 { Mode::Standard } else if mx < 280 { Mode::Scientific } else { Mode::Programmer };
+                } else if (190..490).contains(&my) && mx < W {
                     let col = mx / 100;
                     let row = (my - 190) / 60;
                     if col < 4 && row < 5 {
+                        let standard = [
+                            ["AC", "(", ")", "÷"], ["7", "8", "9", "×"], ["4", "5", "6", "−"],
+                            ["1", "2", "3", "+"], ["±", "0", ".", "="],
+                        ];
+                        let scientific = [
+                            ["sin", "cos", "tan", "÷"], ["ln", "log", "sqrt", "×"], ["(", ")", "^", "−"],
+                            ["7", "8", "9", "+"], ["4", "5", "6", "="],
+                        ];
                         let label = if mode == Mode::Scientific { scientific[row][col] } else { standard[row][col] };
                         match label {
                             "AC" => { expression.clear(); result = "0".into(); }
@@ -116,11 +273,8 @@ fn main() {
                                 if !expression.is_empty() { history.push(format!("{} = {}", expression, result)); }
                                 expression.clear();
                             }
-                            "±" => { if expression.starts_with('-') { expression.remove(0); } else { expression.insert(0, '-'); } }
-                            "sin" | "cos" | "tan" | "ln" | "log" | "sqrt" => {
-                                expression.push_str(label);
-                                expression.push('(');
-                            }
+                            "±" => if expression.starts_with('-') { expression.remove(0); } else { expression.insert(0, '-'); },
+                            "sin" | "cos" | "tan" | "ln" | "log" | "sqrt" => { expression.push_str(label); expression.push('('); }
                             "×" => expression.push('*'),
                             "÷" => expression.push('/'),
                             "−" => expression.push('-'),
@@ -129,54 +283,43 @@ fn main() {
                     }
                 }
             }
+            _ => {}
         }
-        mouse_was_down = mouse_down;
-
-        buffer.fill(BG);
-        text(&mut buffer, 18, 20, "RPI CALCULATOR", TEXT, 2);
-        button(&mut buffer, 10, 55, 130, 28, "STANDARD", if mode == Mode::Standard { ACCENT } else { BUTTON });
-        button(&mut buffer, 145, 55, 130, 28, "SCIENTIFIC", if mode == Mode::Scientific { ACCENT } else { BUTTON });
-        button(&mut buffer, 280, 55, 130, 28, "PROGRAMMER", if mode == Mode::Programmer { ACCENT } else { BUTTON });
-        rect(&mut buffer, 10, 100, 400, 78, PANEL);
-        text(&mut buffer, 24, 112, if expression.is_empty() { " " } else { &expression }, MUTED, 2);
-        text(&mut buffer, 24, 146, &result, TEXT, 2);
-        let keys = if mode == Mode::Scientific { &scientific } else { &standard };
-        for row in 0..5 {
-            for col in 0..4 {
-                let label = keys[row][col];
-                let color = if label == "=" || label == "+" || label == "−" || label == "×" || label == "÷" { ACCENT } else { BUTTON };
-                button(&mut buffer, col * 100 + 10, row * 60 + 190, 94, 54, label, color);
-            }
-        }
-        text(&mut buffer, 14, 505, "HISTORY", MUTED, 1);
-        if let Some(item) = history.last() { text(&mut buffer, 14, 522, item, TEXT, 1); }
-        text(&mut buffer, 14, 542, "ESC: quit | ENTER: calculate | BACKSPACE: delete", MUTED, 1);
-        if mode == Mode::Programmer {
-            let value = expression.parse::<i64>().unwrap_or(0);
-            text(&mut buffer, 290, 115, &format!("HEX {:X}", value), MUTED, 1);
-            text(&mut buffer, 290, 130, &format!("OCT {:o}", value), MUTED, 1);
-            text(&mut buffer, 290, 145, &format!("BIN {:b}", value), MUTED, 1);
-        }
-        window.update_with_buffer(&buffer, W, H).expect("Display update failed");
+        draw(&mut fb, mode, &expression, &result, &history);
+        present(&conn, window, gc, &fb, out, max_request)?;
     }
+    let _ = conn.free_gc(gc);
+    let _ = conn.destroy_window(window);
+    let _ = conn.flush();
+    let _ = Duration::from_millis(0);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::calculate;
+    use super::{calculate, Out};
 
     #[test]
-    fn evaluates_basic_arithmetic() {
-        assert_eq!(calculate("2+3*4"), "14");
+    fn evaluates_basic_arithmetic() { assert_eq!(calculate("2+3*4"), "14"); }
+    #[test]
+    fn evaluates_parentheses() { assert_eq!(calculate("(2+3)*4"), "20"); }
+    #[test]
+    fn reports_invalid_expression() { assert_eq!(calculate("2+"), "Invalid expression"); }
+
+    #[test]
+    fn converts_rgb_to_rgb565_little_endian() {
+        let out = Out { depth: 16, bpp: 16, pad: 32, rmask: 0xf800, gmask: 0x07e0, bmask: 0x001f, msb_first: false };
+        let mut bytes = Vec::new();
+        out.convert_row(&[0xff0000, 0x00ff00, 0x0000ff], &mut bytes);
+        assert_eq!(&bytes[..6], &[0x00, 0xf8, 0xe0, 0x07, 0x1f, 0x00]);
+        assert_eq!(bytes.len(), 8);
     }
 
     #[test]
-    fn evaluates_parentheses() {
-        assert_eq!(calculate("(2+3)*4"), "20");
-    }
-
-    #[test]
-    fn reports_invalid_expression() {
-        assert_eq!(calculate("2+"), "Invalid expression");
+    fn converts_rgb_to_rgb565_big_endian() {
+        let out = Out { depth: 16, bpp: 16, pad: 32, rmask: 0xf800, gmask: 0x07e0, bmask: 0x001f, msb_first: true };
+        let mut bytes = Vec::new();
+        out.convert_row(&[0xff0000], &mut bytes);
+        assert_eq!(&bytes[..2], &[0xf8, 0x00]);
     }
 }
