@@ -1,6 +1,5 @@
 use font8x8::{UnicodeFonts, BASIC_FONTS};
 use std::error::Error;
-use std::time::Duration;
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::xproto::*;
 use x11rb::protocol::Event;
@@ -291,7 +290,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let _ = conn.free_gc(gc);
     let _ = conn.destroy_window(window);
     let _ = conn.flush();
-    let _ = Duration::from_millis(0);
     Ok(())
 }
 
