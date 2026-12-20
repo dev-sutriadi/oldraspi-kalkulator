@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test:
@@ -47,8 +47,26 @@ jobs:
           name: rpi-calculator-armv6-musl
           path: rpi-calculator-armv6-musl.tar.gz
           if-no-files-found: error
-      - name: Publish release asset
-        if: startsWith(github.ref, 'refs/tags/v')
+
+  release:
+    name: Publish first tested binary
+    needs: [test, armv6]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download ARMv6 package
+        uses: actions/download-artifact@v4
+        with:
+          name: rpi-calculator-armv6-musl
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v0.1.0
+          target_commitish: ${{ github.sha }}
+          name: Old Raspi Calculator v0.1.0
+          body: |
+            Initial experimental ARMv6 musl build.
+
+            This binary is for testing on Alpine Linux on Raspberry Pi 1.
+            Please follow the installation and test instructions in the repository README.
           files: rpi-calculator-armv6-musl.tar.gz
