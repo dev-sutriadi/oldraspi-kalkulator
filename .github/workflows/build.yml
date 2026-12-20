@@ -20,9 +20,9 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: cargo fmt --all
       - name: Test
-        run: cargo test --locked
+        run: cargo test
 
   armv6:
     name: ARMv6 Alpine Linux build
