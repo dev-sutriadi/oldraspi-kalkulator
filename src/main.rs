@@ -94,7 +94,10 @@ impl Out {
                 | Self::pack((p >> 8) & 255, self.gmask)
                 | Self::pack(p & 255, self.bmask);
             match self.bpp {
-                32 => out.extend_from_slice(if self.msb_first { &v.to_be_bytes() } else { &v.to_le_bytes() }),
+                32 => {
+                    let bytes = if self.msb_first { v.to_be_bytes() } else { v.to_le_bytes() };
+                    out.extend_from_slice(&bytes);
+                }
                 24 => {
                     let b = if self.msb_first { v.to_be_bytes() } else { v.to_le_bytes() };
                     if self.msb_first { out.extend_from_slice(&b[1..4]); }
@@ -102,7 +105,8 @@ impl Out {
                 }
                 16 => {
                     let h = v as u16;
-                    out.extend_from_slice(if self.msb_first { &h.to_be_bytes() } else { &h.to_le_bytes() });
+                    let bytes = if self.msb_first { h.to_be_bytes() } else { h.to_le_bytes() };
+                    out.extend_from_slice(&bytes);
                 }
                 _ => unreachable!(),
             }
