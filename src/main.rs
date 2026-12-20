@@ -160,3 +160,23 @@ fn main() {
         window.update_with_buffer(&buffer, W, H).expect("Display update failed");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::calculate;
+
+    #[test]
+    fn evaluates_basic_arithmetic() {
+        assert_eq!(calculate("2+3*4"), "14");
+    }
+
+    #[test]
+    fn evaluates_parentheses() {
+        assert_eq!(calculate("(2+3)*4"), "20");
+    }
+
+    #[test]
+    fn reports_invalid_expression() {
+        assert_eq!(calculate("2+"), "Invalid expression");
+    }
+}
