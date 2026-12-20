@@ -162,10 +162,9 @@ fn draw(fb: &mut Fb, mode: Mode, expression: &str, result: &str, history: &[Stri
         ["7", "8", "9", "+"], ["4", "5", "6", "="],
     ];
     let keys = if mode == Mode::Scientific { &scientific } else { &standard };
-    for row in 0..5 {
-        for col in 0..4 {
-            let label = keys[row][col];
-            let color = if ["=", "+", "−", "×", "÷"].contains(&label) { ACCENT } else { BUTTON };
+    for (row, key_row) in keys.iter().enumerate() {
+        for (col, label) in key_row.iter().enumerate() {
+            let color = if ["=", "+", "−", "×", "÷"].contains(label) { ACCENT } else { BUTTON };
             fb.button(col * 100 + 10, row * 60 + 190, 94, 54, label, color);
         }
     }
