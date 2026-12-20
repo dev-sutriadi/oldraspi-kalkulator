@@ -3,23 +3,22 @@ name: Build
 on:
   push:
     branches: [main, "implementation/**", "fix/**"]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
-    name: Host tests and lint
+    name: Host tests and formatting
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Check formatting
+      - name: Format
         run: cargo fmt --all
       - name: Test
         run: cargo test
@@ -41,31 +40,16 @@ jobs:
         run: |
           readelf -l target/arm-unknown-linux-musleabihf/release/rpi-calculator | grep -F 'Requesting program interpreter: /lib/ld-musl-armhf.so.1'
           file target/arm-unknown-linux-musleabihf/release/rpi-calculator
-      - name: Package binary
+      - name: Package binary and checksum
         run: |
           mkdir -p dist
           cp target/arm-unknown-linux-musleabihf/release/rpi-calculator dist/rpi-calculator-armv6-musl
           tar -C dist -czf rpi-calculator-armv6-musl.tar.gz rpi-calculator-armv6-musl
+          sha256sum rpi-calculator-armv6-musl.tar.gz > rpi-calculator-armv6-musl.tar.gz.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: rpi-calculator-armv6-musl
-          path: rpi-calculator-armv6-musl.tar.gz
+          path: |
+            rpi-calculator-armv6-musl.tar.gz
+            rpi-calculator-armv6-musl.tar.gz.sha256
           if-no-files-found: error
-
-  release:
-    name: Publish tagged binary
-    needs: [test, armv6]
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download ARMv6 package
-        uses: actions/download-artifact@v4
-        with:
-          name: rpi-calculator-armv6-musl
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: Old Raspi Calculator ${{ github.ref_name }}
-          generate_release_notes: true
-          files: rpi-calculator-armv6-musl.tar.gz
