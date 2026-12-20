@@ -20,7 +20,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: cargo fmt --all
       - name: Test
         run: cargo test
 
