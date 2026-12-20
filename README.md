@@ -2,7 +2,7 @@
 
 A lightweight native Rust calculator for Alpine Linux on Raspberry Pi 1 (ARMv6).
 
-## Features in the initial implementation
+## Initial experimental build
 
 - Standard arithmetic with mouse and keyboard input.
 - Scientific function keys: sin, cos, tan, ln, log and square root.
@@ -10,24 +10,28 @@ A lightweight native Rust calculator for Alpine Linux on Raspberry Pi 1 (ARMv6).
 - Recent calculation history.
 - Offline operation; no browser, Electron or database.
 
-## Runtime requirements
+This is an early test build. Scientific and programmer modes are still basic and need validation on the device.
 
-- Alpine Linux on 32-bit ARMv6 (Raspberry Pi 1 / ARM1176JZF-S).
-- An X11 display server.
-- The X11 runtime libraries used by minifb.
+## Install on Raspberry Pi 1
 
-The ARM build uses musl. Install the required X11 runtime libraries on Alpine if they are not already present.
+The release asset is named `rpi-calculator-armv6-musl.tar.gz`.
+
+    apk add libx11
+    tar -xzf rpi-calculator-armv6-musl.tar.gz
+    chmod +x rpi-calculator-armv6-musl
+    ./rpi-calculator-armv6-musl
+
+Run it from a graphical X11 session. The application needs a working `DISPLAY` environment and an X server; it is not a console/TTY calculator.
+
+If the program reports a missing shared library, inspect it with:
+
+    scanelf -n ./rpi-calculator-armv6-musl
+    ldd ./rpi-calculator-armv6-musl
 
 ## Build locally
 
     apk add rust cargo build-base linux-headers libx11
     cargo build --release
-
-## GitHub Actions
-
-The workflow runs formatting and tests, then cross-builds the ARMv6 musl binary. Download the workflow artifact, or create a v* tag to publish a GitHub Release.
-
-A successful cross-build does not replace runtime testing on the actual Raspberry Pi 1. Verify window creation, keyboard/mouse input and dynamic library dependencies on the target device.
 
 ## Keyboard
 
@@ -35,6 +39,16 @@ A successful cross-build does not replace runtime testing on the actual Raspberr
 - Enter: calculate
 - Backspace: delete
 - Escape: quit
+
+## Testing feedback
+
+Please report:
+- Whether the window opens.
+- Whether mouse and keyboard input work.
+- Whether arithmetic and scientific expressions return correct results.
+- Output of `ldd` if the application does not start.
+
+A successful CI cross-build is not proof of runtime compatibility. This release is intentionally experimental so it can be tested on real Raspberry Pi 1 hardware.
 
 ## License
 
