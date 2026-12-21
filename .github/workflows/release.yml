@@ -69,8 +69,11 @@ jobs:
         env:
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          first_line="${COMMIT_MESSAGE%%$'\\n'*}"
-          tag="${first_line#release: }"
+          tag="$(printf '%s\\n' "$COMMIT_MESSAGE" | sed -n '1s/^release: //p')"
+          if [ -z "$tag" ]; then
+            echo "Could not resolve release tag from first commit-message line" >&2
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Release tag: $tag"
       - name: Create annotated Git tag
@@ -80,7 +83,7 @@ jobs:
         with:
           script: |
             const tag = process.env.RELEASE_TAG.trim();
-            if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
+            if (!/^v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
               core.setFailed("Invalid semantic version tag");
               return;
             }
