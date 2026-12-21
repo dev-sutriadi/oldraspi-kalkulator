@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   test:
-    if: contains(github.event.head_commit.message, 'release: v')
+    if: "${{ contains(github.event.head_commit.message, 'release: v') }}"
     name: Host tests
     runs-on: ubuntu-latest
     steps:
@@ -26,7 +26,7 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
 
   armv6:
-    if: contains(github.event.head_commit.message, 'release: v')
+    if: "${{ contains(github.event.head_commit.message, 'release: v') }}"
     name: Build ARMv6 Alpine binary
     runs-on: ubuntu-latest
     steps:
@@ -58,7 +58,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: contains(github.event.head_commit.message, 'release: v')
+    if: "${{ contains(github.event.head_commit.message, 'release: v') }}"
     name: Create tag and GitHub Release
     needs: [test, armv6]
     runs-on: ubuntu-latest
