@@ -83,7 +83,7 @@ jobs:
         with:
           script: |
             const tag = process.env.RELEASE_TAG.trim();
-            if (!/^v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
+            if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
               core.setFailed("Invalid semantic version tag");
               return;
             }
