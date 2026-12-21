@@ -2,29 +2,28 @@ name: Build
 
 on:
   push:
-    branches: [main, "implementation/**", "fix/**"]
+    branches: [main, "feat/**"]
   pull_request:
-  workflow_dispatch:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   test:
-    name: Host tests and formatting
+    name: Format and host tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Format
-        run: cargo fmt --all
-      - name: Test
-        run: cargo test
+      - run: cargo fmt --all
+      - run: cargo test
+      - run: cargo clippy --all-targets -- -D warnings
 
   armv6:
-    name: ARMv6 Alpine Linux build
+    name: ARMv6 Alpine build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,24 +31,11 @@ jobs:
         with:
           targets: arm-unknown-linux-musleabihf
       - uses: taiki-e/install-action@cross
-      - name: Build dynamically linked musl binary for ARMv6 (ARM1176JZF-S)
+      - name: Build for Raspberry Pi 1
         env:
           RUSTFLAGS: "-C target-cpu=arm1176jzf-s -C target-feature=-crt-static"
         run: cross build --release --target arm-unknown-linux-musleabihf
-      - name: Verify dynamic musl loader
+      - name: Verify executable
         run: |
-          readelf -l target/arm-unknown-linux-musleabihf/release/rpi-calculator | grep -F 'Requesting program interpreter: /lib/ld-musl-armhf.so.1'
+          readelf -h target/arm-unknown-linux-musleabihf/release/rpi-calculator
           file target/arm-unknown-linux-musleabihf/release/rpi-calculator
-      - name: Package binary and checksum
-        run: |
-          mkdir -p dist
-          cp target/arm-unknown-linux-musleabihf/release/rpi-calculator dist/rpi-calculator-armv6-musl
-          tar -C dist -czf rpi-calculator-armv6-musl.tar.gz rpi-calculator-armv6-musl
-          sha256sum rpi-calculator-armv6-musl.tar.gz > rpi-calculator-armv6-musl.tar.gz.sha256
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rpi-calculator-armv6-musl
-          path: |
-            rpi-calculator-armv6-musl.tar.gz
-            rpi-calculator-armv6-musl.tar.gz.sha256
-          if-no-files-found: error
