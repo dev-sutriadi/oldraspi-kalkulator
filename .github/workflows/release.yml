@@ -1,23 +1,26 @@
 name: Release
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (for example v0.2.0)"
+        description: "Release tag (for example v0.2.0-rc.1)"
         required: true
-        default: "v0.2.0"
+        default: "v0.2.0-rc.1"
         type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ inputs.release_tag }}
+  group: release-${{ inputs.release_tag || github.event.head_commit.message || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   test:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'release: ')
     name: Host tests
     runs-on: ubuntu-latest
     steps:
@@ -26,11 +29,14 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Format
-        run: cargo fmt --all
+        run: cargo fmt --all -- --check
       - name: Test
         run: cargo test
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
 
   armv6:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'release: ')
     name: Build ARMv6 Alpine binary
     runs-on: ubuntu-latest
     steps:
@@ -62,53 +68,57 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'release: ')
     name: Create tag and GitHub Release
     needs: [test, armv6]
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve release tag
+        id: release
+        env:
+          RELEASE_INPUT: ${{ inputs.release_tag }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -n "$RELEASE_INPUT" ]; then
+            tag="$RELEASE_INPUT"
+          else
+            tag="${COMMIT_MESSAGE#release: }"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $tag"
       - name: Create annotated Git tag
         uses: actions/github-script@v7
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
         with:
           script: |
             const tag = process.env.RELEASE_TAG.trim();
-            if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
-              core.setFailed("Invalid tag. Use semantic version format such as v0.2.0");
+            if (!/^v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
+              core.setFailed("Invalid tag. Use semantic version format such as v0.2.0-rc.1");
               return;
             }
-
+            const existing = await github.rest.git.getRef({ ...context.repo, ref: `tags/${tag}` }).catch(() => null);
+            if (existing) {
+              core.setFailed(`Tag ${tag} already exists; refusing to overwrite it.`);
+              return;
+            }
             const tagObject = await github.rest.git.createTag({
-              ...context.repo,
-              tag,
-              message: `Release ${tag}`,
-              object: context.sha,
-              type: "commit",
-              tagger: {
-                name: "github-actions[bot]",
-                email: "41898282+github-actions[bot]@users.noreply.github.com",
-                date: new Date().toISOString()
-              }
+              ...context.repo, tag, message: `Release ${tag}`, object: context.sha, type: "commit",
+              tagger: { name: "github-actions[bot]", email: "41898282+github-actions[bot]@users.noreply.github.com", date: new Date().toISOString() }
             });
-
-            await github.rest.git.createRef({
-              ...context.repo,
-              ref: `refs/tags/${tag}`,
-              sha: tagObject.data.sha
-            });
-
+            await github.rest.git.createRef({ ...context.repo, ref: `refs/tags/${tag}`, sha: tagObject.data.sha });
             core.notice(`Created tag ${tag} at ${context.sha}`);
 
       - name: Download ARMv6 package
         uses: actions/download-artifact@v4
         with:
           name: rpi-calculator-armv6-musl
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.release_tag }}
-          name: Old Raspi Calculator ${{ inputs.release_tag }}
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: Old Raspi Calculator ${{ steps.release.outputs.tag }}
+          prerelease: true
           generate_release_notes: true
           files: |
             rpi-calculator-armv6-musl.tar.gz
