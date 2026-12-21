@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ inputs.release_tag || github.event.head_commit.message || github.ref_name }}
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -28,12 +28,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Format
-        run: cargo fmt --all -- --check
-      - name: Test
-        run: cargo test
-      - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+      - run: cargo fmt --all -- --check
+      - run: cargo test
+      - run: cargo clippy --all-targets -- -D warnings
 
   armv6:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'release: ')
@@ -82,7 +79,8 @@ jobs:
           if [ -n "$RELEASE_INPUT" ]; then
             tag="$RELEASE_INPUT"
           else
-            tag="${COMMIT_MESSAGE#release: }"
+            first_line="${COMMIT_MESSAGE%%$'\\n'*}"
+            tag="${first_line#release: }"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Release tag: $tag"
@@ -93,7 +91,7 @@ jobs:
         with:
           script: |
             const tag = process.env.RELEASE_TAG.trim();
-            if (!/^v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
+            if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
               core.setFailed("Invalid tag. Use semantic version format such as v0.2.0-rc.1");
               return;
             }
@@ -109,8 +107,7 @@ jobs:
             await github.rest.git.createRef({ ...context.repo, ref: `refs/tags/${tag}`, sha: tagObject.data.sha });
             core.notice(`Created tag ${tag} at ${context.sha}`);
 
-      - name: Download ARMv6 package
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: rpi-calculator-armv6-musl
       - name: Publish GitHub Release
