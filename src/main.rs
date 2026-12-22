@@ -117,7 +117,11 @@ impl Out {
 
 fn present<C: Connection>(
     conn: &C, window: Window, gc: Gcontext, fb: &Fb, out: Out, max_request: usize,
+    window_width: u16, window_height: u16,
 ) -> Result<(), Box<dyn Error>> {
+    let offset_x = (i32::from(window_width) - W as i32) / 2;
+    let offset_y = (i32::from(window_height) - H as i32) / 2;
+    conn.clear_area(false, window, 0, 0, window_width, window_height)?;
     let row_bytes = out.row_bytes(W);
     let rows_per_request = ((max_request.saturating_sub(64)) / row_bytes).clamp(1, H);
     let mut y = 0usize;
@@ -129,7 +133,7 @@ fn present<C: Connection>(
             out.convert_row(&fb.pixels[row * W..(row + 1) * W], &mut data);
         }
         conn.put_image(ImageFormat::Z_PIXMAP, window, gc, W as u16, count as u16,
-            0, y as i16, 0, out.depth, &data)?;
+            offset_x as i16, (offset_y + y as i32) as i16, 0, out.depth, &data)?;
         y += count;
     }
     conn.flush()?;
@@ -154,17 +158,17 @@ fn draw(fb: &mut Fb, mode: Mode, expression: &str, result: &str, history: &[Stri
     fb.text(24, 112, if expression.is_empty() { " " } else { expression }, MUTED, 2);
     fb.text(24, 146, result, TEXT, 2);
     let standard = [
-        ["AC", "(", ")", "÷"], ["7", "8", "9", "×"], ["4", "5", "6", "−"],
-        ["1", "2", "3", "+"], ["±", "0", ".", "="],
+        ["AC", "(", ")", "DIV"], ["7", "8", "9", "MUL"], ["4", "5", "6", "MINUS"],
+        ["1", "2", "3", "PLUS"], ["NEG", "0", ".", "="],
     ];
     let scientific = [
-        ["sin", "cos", "tan", "÷"], ["ln", "log", "sqrt", "×"], ["(", ")", "^", "−"],
-        ["7", "8", "9", "+"], ["4", "5", "6", "="],
+        ["sin", "cos", "tan", "DIV"], ["ln", "log", "sqrt", "MUL"], ["(", ")", "^", "MINUS"],
+        ["7", "8", "9", "PLUS"], ["4", "5", "6", "="],
     ];
     let keys = if mode == Mode::Scientific { &scientific } else { &standard };
     for (row, key_row) in keys.iter().enumerate() {
         for (col, label) in key_row.iter().enumerate() {
-            let color = if ["=", "+", "−", "×", "÷"].contains(label) { ACCENT } else { BUTTON };
+            let color = if ["=", "PLUS", "MINUS", "MUL", "DIV"].contains(label) { ACCENT } else { BUTTON };
             fb.button(col * 100 + 10, row * 60 + 190, 94, 54, label, color);
         }
     }
@@ -214,9 +218,33 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
     conn.create_gc(gc, window, &CreateGCAux::new())?;
     conn.change_property8(PropMode::REPLACE, window, AtomEnum::WM_NAME, AtomEnum::STRING, b"RPI Calculator")?;
+    conn.change_property8(
+        PropMode::REPLACE, window, AtomEnum::WM_CLASS, AtomEnum::STRING,
+        b"rpi-calculator\0RpiCalculator\0",
+    )?;
+
+    // ICCCM WM_HINTS: accept keyboard input and start in the normal state.
+    let wm_hints = conn.intern_atom(false, b"WM_HINTS")?.reply()?.atom;
+    conn.change_property32(
+        PropMode::REPLACE, window, wm_hints, wm_hints,
+        &[1 | 2, 1, 1, 0, 0, 0, 0, 0, 0],
+    )?;
+
+    // Keep the designed calculator size as the minimum; larger windows remain resizable.
+    let size_hints = conn.intern_atom(false, b"WM_SIZE_HINTS")?.reply()?.atom;
+    let normal_hints = conn.intern_atom(false, b"WM_NORMAL_HINTS")?.reply()?.atom;
+    conn.change_property32(
+        PropMode::REPLACE, window, normal_hints, size_hints,
+        &[1 << 4, 0, 0, W as u32, H as u32, W as u32, H as u32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    )?;
+
     let protocols = conn.intern_atom(false, b"WM_PROTOCOLS")?.reply()?.atom;
     let delete = conn.intern_atom(false, b"WM_DELETE_WINDOW")?.reply()?.atom;
     conn.change_property32(PropMode::REPLACE, window, protocols, AtomEnum::ATOM, &[delete])?;
+
+    let net_type = conn.intern_atom(false, b"_NET_WM_WINDOW_TYPE")?.reply()?.atom;
+    let net_normal = conn.intern_atom(false, b"_NET_WM_WINDOW_TYPE_NORMAL")?.reply()?.atom;
+    conn.change_property32(PropMode::REPLACE, window, net_type, AtomEnum::ATOM, &[net_normal])?;
     conn.map_window(window)?;
     conn.flush()?;
 
@@ -230,6 +258,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut result = "0".to_string();
     let mut history: Vec<String> = Vec::new();
     let mut mode = Mode::Standard;
+    let mut window_width = W as u16;
+    let mut window_height = H as u16;
     let mut running = true;
 
     while running {
@@ -237,6 +267,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         match event {
             Event::ClientMessage(m) if m.data.as_data32()[0] == delete => running = false,
             Event::DestroyNotify(_) => running = false,
+            Event::ConfigureNotify(c) => {
+                window_width = c.width.max(W as u16);
+                window_height = c.height.max(H as u16);
+            }
             Event::KeyPress(k) => {
                 let offset = k.detail.saturating_sub(first) as usize * per;
                 let sym = mapping.keysyms.get(offset).copied().unwrap_or(0);
@@ -259,12 +293,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let row = (my - 190) / 60;
                     if col < 4 && row < 5 {
                         let standard = [
-                            ["AC", "(", ")", "÷"], ["7", "8", "9", "×"], ["4", "5", "6", "−"],
-                            ["1", "2", "3", "+"], ["±", "0", ".", "="],
+                            ["AC", "(", ")", "DIV"], ["7", "8", "9", "MUL"], ["4", "5", "6", "MINUS"],
+                            ["1", "2", "3", "PLUS"], ["NEG", "0", ".", "="],
                         ];
                         let scientific = [
-                            ["sin", "cos", "tan", "÷"], ["ln", "log", "sqrt", "×"], ["(", ")", "^", "−"],
-                            ["7", "8", "9", "+"], ["4", "5", "6", "="],
+                            ["sin", "cos", "tan", "DIV"], ["ln", "log", "sqrt", "MUL"], ["(", ")", "^", "MINUS"],
+                            ["7", "8", "9", "PLUS"], ["4", "5", "6", "="],
                         ];
                         let label = if mode == Mode::Scientific { scientific[row][col] } else { standard[row][col] };
                         match label {
@@ -275,11 +309,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                                 if !expression.is_empty() { history.push(format!("{} = {}", expression, result)); }
                                 expression.clear();
                             }
-                            "±" => if expression.starts_with('-') { expression.remove(0); } else { expression.insert(0, '-'); },
+                            "NEG" => if expression.starts_with('-') { expression.remove(0); } else { expression.insert(0, '-'); },
                             "sin" | "cos" | "tan" | "ln" | "log" | "sqrt" => { expression.push_str(label); expression.push('('); }
-                            "×" => expression.push('*'),
-                            "÷" => expression.push('/'),
-                            "−" => expression.push('-'),
+                            "MUL" => expression.push('*'),
+                            "DIV" => expression.push('/'),
+                            "MINUS" => expression.push('-'),
+                            "PLUS" => expression.push('+'),
                             _ => expression.push_str(label),
                         }
                     }
@@ -288,7 +323,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             _ => {}
         }
         draw(&mut fb, mode, &expression, &result, &history);
-        present(&conn, window, gc, &fb, out, max_request)?;
+        present(&conn, window, gc, &fb, out, max_request, window_width, window_height)?;
     }
     let _ = conn.free_gc(gc);
     let _ = conn.destroy_window(window);
