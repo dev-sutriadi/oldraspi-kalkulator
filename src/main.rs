@@ -117,8 +117,9 @@ impl Out {
 
 fn present<C: Connection>(
     conn: &C, window: Window, gc: Gcontext, fb: &Fb, out: Out, max_request: usize,
-    window_width: u16, window_height: u16,
+    window_size: (u16, u16),
 ) -> Result<(), Box<dyn Error>> {
+    let (window_width, window_height) = window_size;
     let offset_x = (i32::from(window_width) - W as i32) / 2;
     let offset_y = (i32::from(window_height) - H as i32) / 2;
     conn.clear_area(false, window, 0, 0, window_width, window_height)?;
@@ -323,7 +324,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             _ => {}
         }
         draw(&mut fb, mode, &expression, &result, &history);
-        present(&conn, window, gc, &fb, out, max_request, window_width, window_height)?;
+        present(&conn, window, gc, &fb, out, max_request, (window_width, window_height))?;
     }
     let _ = conn.free_gc(gc);
     let _ = conn.destroy_window(window);
