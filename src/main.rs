@@ -115,13 +115,28 @@ impl Out {
     }
 }
 
+/// Top-left corner of the fixed W x H surface, centered inside the window.
+fn surface_offset(window_size: (u16, u16)) -> (i32, i32) {
+    (
+        (i32::from(window_size.0) - W as i32) / 2,
+        (i32::from(window_size.1) - H as i32) / 2,
+    )
+}
+
+/// Convert a window position to a surface position, or None when it is outside the surface.
+fn to_surface(window_size: (u16, u16), x: i16, y: i16) -> Option<(usize, usize)> {
+    let (offset_x, offset_y) = surface_offset(window_size);
+    let sx = usize::try_from(i32::from(x) - offset_x).ok()?;
+    let sy = usize::try_from(i32::from(y) - offset_y).ok()?;
+    (sx < W && sy < H).then_some((sx, sy))
+}
+
 fn present<C: Connection>(
     conn: &C, window: Window, gc: Gcontext, fb: &Fb, out: Out, max_request: usize,
     window_size: (u16, u16),
 ) -> Result<(), Box<dyn Error>> {
     let (window_width, window_height) = window_size;
-    let offset_x = (i32::from(window_width) - W as i32) / 2;
-    let offset_y = (i32::from(window_height) - H as i32) / 2;
+    let (offset_x, offset_y) = surface_offset(window_size);
     conn.clear_area(false, window, 0, 0, window_width, window_height)?;
     let row_bytes = out.row_bytes(W);
     let rows_per_request = ((max_request.saturating_sub(64)) / row_bytes).clamp(1, H);
@@ -286,7 +301,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
             Event::ButtonPress(b) => {
-                let (mx, my) = (b.event_x.max(0) as usize, b.event_y.max(0) as usize);
+                let Some((mx, my)) = to_surface((window_width, window_height), b.event_x, b.event_y)
+                else { continue };
                 if my < 85 {
                     mode = if mx < 140 { Mode::Standard } else if mx < 280 { Mode::Scientific } else { Mode::Programmer };
                 } else if (190..490).contains(&my) && mx < W {
@@ -334,7 +350,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{calculate, Out};
+    use super::{calculate, to_surface, Out, H, W};
 
     #[test]
     fn evaluates_basic_arithmetic() { assert_eq!(calculate("2+3*4"), "14"); }
@@ -342,6 +358,17 @@ mod tests {
     fn evaluates_parentheses() { assert_eq!(calculate("(2+3)*4"), "20"); }
     #[test]
     fn reports_invalid_expression() { assert_eq!(calculate("2+"), "Invalid expression"); }
+
+    #[test]
+    fn maps_clicks_in_default_window() {
+        assert_eq!(to_surface((W as u16, H as u16), 50, 277), Some((50, 277)));
+    }
+    #[test]
+    fn maps_clicks_in_maximized_window() {
+        assert_eq!(to_surface((1024, 723), 302 + 50, 81 + 277), Some((50, 277)));
+        assert_eq!(to_surface((1024, 723), 50, 277), None);
+        assert_eq!(to_surface((1024, 723), 302 + W as i16, 100), None);
+    }
 
     #[test]
     fn converts_rgb_to_rgb565_little_endian() {
