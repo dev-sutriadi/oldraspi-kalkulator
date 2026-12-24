@@ -1,4 +1,4 @@
-# Old Raspi Calculator
+# Ruztpi Calculator (`rcalc`)
 
 A lightweight native Rust calculator in the style of Windows NT, for Alpine Linux on Raspberry Pi 1 (ARMv6). It draws with the CPU directly to X11 and supports 16, 24 and 32-bit displays.
 

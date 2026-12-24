@@ -4,6 +4,7 @@ mod calc;
 mod draw;
 mod keys;
 mod pixels;
+mod ruztpi;
 mod ui;
 
 use draw::{Fonts, FACE};
@@ -20,7 +21,7 @@ use x11rb::wrapper::ConnectionExt as _;
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
-const TITLE: &str = "Kalkulator";
+const TITLE: &str = "Ruztpi Calculator";
 
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
@@ -113,7 +114,11 @@ impl App {
             &[atoms.WM_DELETE_WINDOW],
         )?;
         set32(atoms._NET_WM_PID, AtomEnum::CARDINAL, &[std::process::id()])?;
-        set32(atoms._NET_WM_ICON, AtomEnum::CARDINAL, &ui::icon_property())?;
+        set32(
+            atoms._NET_WM_ICON,
+            AtomEnum::CARDINAL,
+            &ruztpi::net_wm_icon(),
+        )?;
         set32(
             atoms._NET_WM_WINDOW_TYPE,
             AtomEnum::ATOM,

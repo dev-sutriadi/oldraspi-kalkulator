@@ -3,11 +3,11 @@
 use crate::calc::{Angle, Base, Calc, Error, Fun, Key, Op};
 use crate::draw::{Canvas, Fonts, Rect, DARK, FACE, HILITE, LIGHT, LINE_H, SHADOW};
 
-const BLUE: u32 = 0x0000ff;
-const RED: u32 = 0xff0000;
-const MAROON: u32 = 0x800000;
-const NAVY: u32 = 0x000080;
-const PURPLE: u32 = 0x800080;
+const BLUE: u32 = 0x5a1030;
+const RED: u32 = 0xb8143c;
+const MAROON: u32 = 0xb8143c;
+const NAVY: u32 = 0x5a1030;
+const PURPLE: u32 = 0x1f5a2a;
 
 const MARGIN: i32 = 10;
 const BUTTON_W: i32 = 34;
@@ -60,7 +60,7 @@ const MENUS: [(&str, &[Item]); 3] = [
     ),
     (
         "Bantuan",
-        &[item("Tentang Kalkulator", "F1", Action::About)],
+        &[item("Tentang Ruztpi Calculator", "F1", Action::About)],
     ),
 ];
 
@@ -706,12 +706,12 @@ impl Ui {
             &mut self.canvas,
             title.x + 5,
             title.y + 2,
-            "Tentang Kalkulator",
+            "Tentang Ruztpi Calculator",
             LIGHT,
         );
         icon(&mut self.canvas, r.x + 16, r.y + 38);
         let lines = [
-            "Kalkulator OldRaspi",
+            "Ruztpi Calculator",
             concat!("Versi ", env!("CARGO_PKG_VERSION")),
         ];
         for (i, line) in lines.into_iter().enumerate() {
@@ -745,19 +745,6 @@ fn icon(c: &mut Canvas, x: i32, y: i32) {
             c.fill(Rect::new(x + 8 + col * 4, y + 13 + row * 4, 3, 3), color);
         }
     }
-}
-
-/// The icon as a _NET_WM_ICON property.
-pub fn icon_property() -> Vec<u32> {
-    // A colour that the icon does not use marks the transparent pixels.
-    const CLEAR: u32 = 0xff00ff;
-    let mut c = Canvas::new(32, 32);
-    c.fill(Rect::new(0, 0, 32, 32), CLEAR);
-    icon(&mut c, 0, 0);
-    let px =
-        c.px.iter()
-            .map(|&p| if p == CLEAR { 0 } else { p | 0xff000000 });
-    [32, 32].into_iter().chain(px).collect()
 }
 
 #[cfg(test)]
