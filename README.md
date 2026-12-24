@@ -1,54 +1,64 @@
 # Old Raspi Calculator
 
-A lightweight native Rust calculator for Alpine Linux on Raspberry Pi 1 (ARMv6).
+A lightweight native Rust calculator in the style of Windows NT, for Alpine Linux on Raspberry Pi 1 (ARMv6). It draws with the CPU directly to X11 and supports 16, 24 and 32-bit displays.
 
-## Initial experimental build
+![Standard and scientific view](docs/tampilan.png)
 
-- Standard arithmetic with mouse and keyboard input.
-- Scientific function keys: sin, cos, tan, ln, log and square root.
-- Programmer mode displays HEX, OCT and BIN for integer input.
-- Recent calculation history.
-- Offline operation; no browser, Electron or database.
+## Features
 
-This is an early test build. Scientific and programmer modes are still basic and need validation on the device.
+- **Standard view** (Tampilan > Standar): works strictly left to right, like the original. `1 + 2 * 3 =` gives 9.
+- **Scientific view** (Tampilan > Ilmiah): operator precedence, parentheses, trigonometry, logarithms, powers, factorial, degrees-minutes-seconds.
+- **Hex, Oct and Bin** with 32, 16 or 8-bit words, in the scientific view. Numbers are signed integers in these modes.
+- Memory (MC, MR, MS, M+), copy and paste.
+- The statistics functions of the original (Sta, Ave, Sum, s, Dat) are not included.
 
 ## Install on Raspberry Pi 1
 
-The release asset is named `rpi-calculator-armv6-musl.tar.gz`.
+With [apkrepo.sutriadi.com](https://apkrepo.sutriadi.com) set up:
 
-    apk add libx11
+    sudo apk update
+    sudo apk add rpi-calculator
+    rcalc
+
+To run the release archive instead, install the font first:
+
+    sudo apk add font-dejavu
     tar -xzf rpi-calculator-armv6-musl.tar.gz
-    chmod +x rpi-calculator-armv6-musl
     ./rpi-calculator-armv6-musl
 
-Run it from a graphical X11 session. The application needs a working `DISPLAY` environment and an X server; it is not a console/TTY calculator.
-
-If the program reports a missing shared library, inspect it with:
-
-    scanelf -n ./rpi-calculator-armv6-musl
-    ldd ./rpi-calculator-armv6-musl
+The program needs a running X server and DejaVu Sans, the shared font of the OldRaspi desktop.
 
 ## Build locally
 
-    apk add rust cargo build-base linux-headers libx11
     cargo build --release
+    cargo test
+
+The tests need DejaVu Sans (Debian and Ubuntu: `fonts-dejavu-core`).
 
 ## Keyboard
 
-- Digits and operators: enter expression
-- Enter: calculate
-- Backspace: delete
-- Escape: quit
+| Keys | Action |
+|---|---|
+| `0`-`9` `.` `+` `-` `*` `/` | Type and calculate; the numeric keypad also works without Num Lock |
+| `Enter` or `=` | Equals |
+| `Esc`, `Del`, `Backspace` | C, CE, delete the last digit |
+| `F9`, `R` | +/-, 1/x |
+| `@`, `%` | sqrt and percent (standard); x^2 and Mod (scientific) |
+| `Ctrl+C`, `Ctrl+V` | Copy, paste |
+| `Ctrl+L` `Ctrl+R` `Ctrl+M` `Ctrl+P` | MC, MR, MS, M+ |
+| `F10`, `Alt+E` `Alt+T` `Alt+B` | Open a menu |
+| `F1` | About |
 
-## Testing feedback
+Scientific view only:
 
-Please report:
-- Whether the window opens.
-- Whether mouse and keyboard input work.
-- Whether arithmetic and scientific expressions return correct results.
-- Output of `ldd` if the application does not start.
-
-A successful CI cross-build is not proof of runtime compatibility. This release is intentionally experimental so it can be tested on real Raspberry Pi 1 hardware.
+| Keys | Action |
+|---|---|
+| `F5` `F6` `F7` `F8` | Hex, Dec, Oct, Bin |
+| `F2` `F3` `F4` | Deg, Rad, Grad, or Dword, Word, Byte |
+| `S` `O` `T` `N` `L` | sin, cos, tan, ln, log |
+| `Y` `#` `!` `P` `M` | x^y, x^3, n!, pi, dms |
+| `X` `V` `I` `H` | Exp, F-E, Inv, Hyp |
+| `&` `\|` `^` `~` `<` `;` | And, Or, Xor, Not, Lsh, Int |
 
 ## License
 
