@@ -45,7 +45,7 @@ const fn item(label: &'static str, shortcut: &'static str, action: Action) -> It
 
 const MENUS: [(&str, &[Item]); 3] = [
     (
-        "Edit",
+        "Sunting",
         &[
             item("Salin", "Ctrl+C", Action::Copy),
             item("Tempel", "Ctrl+V", Action::Paste),
