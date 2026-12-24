@@ -71,7 +71,7 @@ jobs:
         env:
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          tag="$(printf '%s\\n' "$COMMIT_MESSAGE" | sed -n '1s/^release: //p')"
+          tag="$(printf '%s\n' "$COMMIT_MESSAGE" | sed -n '1s/^release: //p')"
           if [ -z "$tag" ]; then
             echo "Could not resolve release tag from first commit-message line" >&2
             exit 1
