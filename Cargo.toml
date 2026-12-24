@@ -1,6 +1,6 @@
 [package]
 name = "oldraspi-kalkulator"
-version = "0.2.0"
+version = "0.2.0-rc2"
 edition = "2021"
 rust-version = "1.70"
 description = "Lightweight native X11 calculator for Alpine Linux on Raspberry Pi 1"
