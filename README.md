@@ -17,14 +17,16 @@ A lightweight native Rust calculator in the style of Windows NT, for Alpine Linu
 With [apkrepo.sutriadi.com](https://apkrepo.sutriadi.com) set up:
 
     sudo apk update
-    sudo apk add rpi-calculator
+    sudo apk add rcalc
     rcalc
+
+The package was called `rpi-calculator` before 0.3.0. `sudo apk upgrade` replaces it with `rcalc`.
 
 To run the release archive instead, install the font first:
 
     sudo apk add font-dejavu
-    tar -xzf rpi-calculator-armv6-musl.tar.gz
-    ./rpi-calculator-armv6-musl
+    tar -xzf rcalc-armv6-musl.tar.gz
+    ./rcalc-armv6-musl
 
 The program needs a running X server and DejaVu Sans, the shared font of the OldRaspi desktop.
 

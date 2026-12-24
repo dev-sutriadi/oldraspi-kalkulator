@@ -1,14 +1,10 @@
 [package]
-name = "oldraspi-kalkulator"
+name = "rcalc"
 version = "0.3.0"
 edition = "2021"
 rust-version = "1.70"
 description = "Lightweight native X11 calculator for Alpine Linux on Raspberry Pi 1"
 license = "MIT"
-
-[[bin]]
-name = "rpi-calculator"
-path = "src/main.rs"
 
 [dependencies]
 x11rb = { version = "0.13", default-features = false }
