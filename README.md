@@ -48,7 +48,7 @@ The tests need DejaVu Sans (Debian and Ubuntu: `fonts-dejavu-core`).
 | `@`, `%` | sqrt and percent (standard); x^2 and Mod (scientific) |
 | `Ctrl+C`, `Ctrl+V` | Copy, paste |
 | `Ctrl+L` `Ctrl+R` `Ctrl+M` `Ctrl+P` | MC, MR, MS, M+ |
-| `F10`, `Alt+E` `Alt+T` `Alt+B` | Open a menu |
+| `F10`, `Alt+S` `Alt+T` `Alt+B` | Open a menu |
 | `F1` | About |
 
 Scientific view only:
