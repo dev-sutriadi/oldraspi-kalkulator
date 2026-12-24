@@ -39,5 +39,5 @@ jobs:
         run: cross build --release --target arm-unknown-linux-musleabihf
       - name: Verify executable
         run: |
-          readelf -h target/arm-unknown-linux-musleabihf/release/rpi-calculator
-          file target/arm-unknown-linux-musleabihf/release/rpi-calculator
+          readelf -h target/arm-unknown-linux-musleabihf/release/rcalc
+          file target/arm-unknown-linux-musleabihf/release/rcalc

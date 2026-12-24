@@ -66,21 +66,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "oldraspi-kalkulator"
-version = "0.3.0"
-dependencies = [
- "ab_glyph",
- "memmap2",
- "x11rb",
-]
-
-[[package]]
 name = "owned_ttf_parser"
 version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
+]
+
+[[package]]
+name = "rcalc"
+version = "0.3.0"
+dependencies = [
+ "ab_glyph",
+ "memmap2",
+ "x11rb",
 ]
 
 [[package]]
