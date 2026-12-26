@@ -2,6 +2,7 @@
 
 use crate::calc::{Angle, Base, Calc, Error, Fun, Key, Op};
 use crate::draw::{Canvas, Fonts, Rect, DARK, FACE, HILITE, LIGHT, LINE_H, SHADOW};
+use crate::region::Marks;
 
 const BLUE: u32 = 0x5a1030;
 const RED: u32 = 0xb8143c;
@@ -99,6 +100,8 @@ pub struct Ui {
     /// Open menu and its selected item.
     menu: Option<(usize, Option<usize>)>,
     about: bool,
+    /// Decimal and digit grouping marks of the chosen region.
+    marks: Marks,
 }
 
 impl Ui {
@@ -114,9 +117,35 @@ impl Ui {
             inside: false,
             menu: None,
             about: false,
+            marks: Marks::default(),
         };
         ui.layout();
         ui
+    }
+
+    /// Show numbers with these marks from now on.
+    /// The number on the display, for the clipboard.
+    pub fn copy(&self) -> String {
+        if self.calc.base == Base::Dec {
+            self.marks.copied(&self.calc.copy())
+        } else {
+            self.calc.copy()
+        }
+    }
+
+    /// Take a pasted number. Returns false when it is not one.
+    pub fn paste(&mut self, text: &str) -> bool {
+        if self.calc.base == Base::Dec {
+            self.calc.paste(&self.marks.pasted(text))
+        } else {
+            self.calc.paste(text)
+        }
+    }
+
+    /// Show numbers with these marks from now on.
+    pub fn set_marks(&mut self, marks: Marks) {
+        self.marks = marks;
+        self.layout();
     }
 
     pub fn scientific(&self) -> bool {
@@ -194,7 +223,8 @@ impl Ui {
         }
         let last = y + 3 * STEP_Y;
         self.button(x + STEP_X, last, BUTTON_W, "+/-", Key::Sign, BLUE);
-        self.button(x + 2 * STEP_X, last, BUTTON_W, ".", Key::Point, BLUE);
+        let point = if self.marks.decimal == ',' { "," } else { "." };
+        self.button(x + 2 * STEP_X, last, BUTTON_W, point, Key::Point, BLUE);
         let ops = [
             ("/", Op::Div),
             ("*", Op::Mul),
@@ -571,6 +601,7 @@ impl Ui {
             Some(Error::DivideByZero) => "Tidak bisa membagi dengan nol.".to_string(),
             Some(Error::Invalid) => "Masukan tidak valid.".to_string(),
             Some(Error::Overflow) => "Hasil terlalu besar.".to_string(),
+            None if self.calc.base == Base::Dec => self.marks.show(&self.calc.display()),
             None => self.calc.display(),
         };
         let x = r.x + r.w - 6 - self.fonts.width(&text);
