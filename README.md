@@ -12,6 +12,8 @@ A lightweight native Rust calculator in the style of Windows NT, for Alpine Linu
 - Memory (MC, MR, MS, M+), copy and paste.
 - The statistics functions of the original (Sta, Ave, Sum, s, Dat) are not included.
 
+Decimal and digit grouping marks follow the Regional settings of the Ruztpi Control Panel (for example `1.234.567,5`).
+
 ## Install on Raspberry Pi 1
 
 With [apkrepo.sutriadi.com](https://apkrepo.sutriadi.com) set up:

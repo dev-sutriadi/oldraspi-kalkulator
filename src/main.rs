@@ -4,6 +4,7 @@ mod calc;
 mod draw;
 mod keys;
 mod pixels;
+mod region;
 mod ruztpi;
 mod ui;
 
@@ -66,7 +67,8 @@ impl App {
         let (conn, screen_num) = x11rb::connect(None)?;
         let out = Out::detect(&conn, screen_num)?;
         let atoms = Atoms::new(&conn)?.reply()?;
-        let ui = Ui::new(Fonts::load()?);
+        let mut ui = Ui::new(Fonts::load()?);
+        ui.set_marks(region::Marks::load());
         let (w, h) = ui.size();
         let screen = &conn.setup().roots[screen_num];
         let (win, gc) = (conn.generate_id()?, conn.generate_id()?);
@@ -264,7 +266,7 @@ impl App {
                     .get_property(true, self.win, s.property, AtomEnum::ANY, 0, 64)?
                     .reply()?
                     .value;
-                if !self.ui.calc.paste(&String::from_utf8_lossy(&text)) {
+                if !self.ui.paste(&String::from_utf8_lossy(&text)) {
                     self.conn.bell(0)?;
                 }
                 self.dirty = true;
@@ -307,7 +309,7 @@ impl App {
     fn action(&mut self, action: Action, time: Timestamp) -> Res<()> {
         match action {
             Action::Copy => {
-                self.clipboard = self.ui.calc.copy();
+                self.clipboard = self.ui.copy();
                 self.conn
                     .set_selection_owner(self.win, self.atoms.CLIPBOARD, time)?;
             }
